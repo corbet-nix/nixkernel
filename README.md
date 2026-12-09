@@ -1,59 +1,68 @@
 # nixkernel
 
-**The kernel a NixOS host boots, chosen at the CPU level the host can run: the CachyOS kernel and
-its matching ZFS from [xddxdd/nix-cachyos-kernel](https://github.com/xddxdd/nix-cachyos-kernel),
-refused at evaluation when the declared CPU cannot run it, with a fallback boot entry in every
-generation and a post-boot check of the live CPU.**
+One of the `nix*` repositories that each own one concern of a NixOS fleet. nixkernel owns the kernel
+a host boots: it selects the CachyOS kernel package built for the CPU level the host can run, pairs
+it with the matching `zfs_cachyos`, refuses at evaluation a level the declared CPU cannot run, keeps
+a fallback boot entry on the generic kernel in every generation, and verifies the live CPU after
+boot.
 
-## Why this exists
+The kernel source is [xddxdd/nix-cachyos-kernel](https://github.com/xddxdd/nix-cachyos-kernel). It
+is a flake input of the consumer, not of this repository; `nixkernel.source` (or the source's
+overlay, which provides `pkgs.cachyosKernels`) hands its package sets to the module.
+
+## How it works
 
 A kernel built with `-march=x86-64-v3` or `-march=znver4` does not run slower on a CPU that lacks
 the instructions: it faults in early boot, before any handler exists, and the machine does not come
-back. That requirement lives in the tail of a package name (`linuxPackages-cachyos-latest-lto-zen4`),
-which nothing checks against the CPU it is about to run on. A virtual machine adds a second failure:
-the provider can move it to an older host after it was deployed.
+back. That requirement lives in the tail of a package name
+(`linuxPackages-cachyos-latest-lto-zen4`), which nothing checks against the CPU it is about to run
+on. A virtual machine adds a second failure: the provider can move it to an older host after it was
+deployed.
 
-nixkernel closes both with three guards:
+nixkernel addresses both with three guards:
 
 | Guard | When | What |
 |---|---|---|
-| 1. Refusal | evaluation | A level the declared CPU cannot run is an assertion failure that names the missing flags, however the level was chosen. |
+| 1. Refusal | evaluation | A level the declared CPU cannot run is an assertion failure that names the missing items, however the level was chosen. |
 | 2. Fallback entry | every boot | A specialisation `generic-kernel` (the same system on nixpkgs' kernel and its stock ZFS) stays in every generation's boot menu. |
-| 3. `nixkernel-verify` | after boot | A oneshot unit reads `/proc/cpuinfo` and **fails**, naming the missing flags, when any processor lacks what the level needs. A deploy health gate requires it to be active. |
+| 3. `nixkernel-verify` | after boot | A oneshot unit reads `/proc/cpuinfo` and **fails**, naming the missing flags, when any processor lacks what the level needs. A deploy health gate should require it to be active. |
 
-## Where the facts come from
-
-nixkernel couples to its neighbours by option value, never by flake input:
-
-| Fact | Owner | Read as |
-|---|---|---|
-| CPU architecture, vendor, psABI level, recorded flags | [nixcpu](https://git.corbet.ch/corbet-nix/nixcpu-corbet-ch) | `config.nixcpu.{arch,vendor,microarch,features}`; without nixcpu only `generic` and `x86_64-v1` are allowed |
-| Boot loader, its entries, how many generations stay on the boot partition | [nixboot](https://git.corbet.ch/corbet-nix/nixboot-corbet-ch) | nothing is written there: the fallback is a specialisation the loader lists by itself, and it doubles the kernels per generation, so size `nixboot.generations.keep` for two |
-| Minimum kernel versions (a filesystem feature, a driver) | the domain that needs them, e.g. nixfs's f2fs floor | `nixkernel.floors.<name> = { version; reason; }`, enforced here |
-| The kernel source and its pin | the consumer's flake input | `nixkernel.source`, or the source's overlay (`pkgs.cachyosKernels`) |
+Selection falls back to `generic` when no preferred level is both runnable and offered. That is never
+an error and never silent: a warning says whether the CPU facts are missing or the line offers
+nothing usable.
 
 ## Levels
+
+A level is named the way the kernel source suffixes its package sets:
+`linuxPackages-cachyos-<line>[-lto][-<level>]`.
 
 | Level | Package-set suffix | Needs |
 |---|---|---|
 | `generic` | none: nixpkgs' kernel, stock ZFS | nothing |
-| `x86_64-v1` | (none) | an x86-64 CPU |
-| `x86_64-v2` .. `x86_64-v4` | `-x86_64-vN` | `nixcpu.microarch` at that level; recorded flags, when present, must have it too |
+| `x86_64-v1` | (none) | nothing declared; the source publishes x86-64 builds only |
+| `x86_64-v2` .. `x86_64-v4` | `-x86_64-vN` | `nixcpu.arch = "x86_64"` and `nixcpu.microarch` at that level; recorded `nixcpu.features`, when present, must contain every flag of the level |
 | `zen4` | `-zen4` | AMD, `x86_64-v4`, and the recorded `-march=znver4` flags (AVX-512 VBMI2/BF16, GFNI, VAES, ...) |
-| `znver5` | `-znver5` | as `zen4` plus the Zen 5 flags; the source does not publish it yet |
+| `znver5` | `-znver5` | as `zen4`, plus the Zen 5 flags |
 
 `nixkernel.level` defaults to the first entry of `nixkernel.preference`
-(`znver5`, `zen4`, `x86_64-v4`, `x86_64-v3`) that the declared CPU runs and the source offers, and to
-`generic` when none does (with a warning that says why). A level the source does not offer yet is
-skipped, so the lock bump that brings it adopts it. Forcing a level is allowed; the refusal still
+(`znver5`, `zen4`, `x86_64-v4`, `x86_64-v3`) that the declared CPU runs and the source offers, and
+to `generic` when none does, with a warning that says why. A level the source does not offer is
+skipped, so a later lock bump that brings it adopts it. Forcing a level is allowed; the refusal still
 applies. The flag lists are `/proc/cpuinfo` names in [`lib/levels.nix`](lib/levels.nix), shared by
 the evaluation and the post-boot unit so the two cannot disagree.
 
+The declared `microarch` caps the choice: flags recorded beyond it do not raise the level. Flags are
+checked per processor; every processor of the host must satisfy the level.
+
 ## Usage
+
+The flake exposes `nixosModules.nixkernel` (also `nixosModules.default`) and the level catalogue as
+`lib.levels`. The module evaluates against the `pkgs` and `lib` of the consumer's system.
 
 ```nix
 {
   inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     nixkernel.url = "git+https://git.corbet.ch/corbet-nix/nixkernel.git?allRefs=1";
     nixkernel.inputs.nixpkgs.follows = "nixpkgs";
     nixcpu.url = "git+https://git.corbet.ch/corbet-nix/nixcpu-corbet-ch.git?allRefs=1";
@@ -73,13 +82,18 @@ the evaluation and the post-boot unit so the two cannot disagree.
             enable = true;
             arch = "x86_64";
             vendor = "amd";
-            microarch = "x86_64-v3"; # a Zen 3 CPU
-            cores = 8;
-            threads = 16;
+            microarch = "x86_64-v3";
           };
           nixkernel = {
             enable = true;
             source = nix-cachyos-kernel.legacyPackages.${pkgs.stdenv.hostPlatform.system};
+            # The cache pair has no default and is required while cache.enable is true.
+            # Take the real pair from the maintainer's announcement:
+            # these two values are placeholders.
+            cache = {
+              substituter = "https://cache.example.org/kernels";
+              publicKey = "cache-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+            };
           };
         })
       ];
@@ -88,49 +102,103 @@ the evaluation and the post-boot unit so the two cannot disagree.
 }
 ```
 
-This host gets `linuxPackages-cachyos-latest-lto-x86_64-v3` with `zfs_cachyos`, the fallback entry,
-`nixkernel-verify`, `aesni_intel` in the initrd and the source's cache.
-Forcing `nixkernel.level = "zen4"` on it fails evaluation, naming what the declared CPU lacks.
+This host gets `linuxPackages-cachyos-latest-lto-x86_64-v3` with `zfs_cachyos`, the
+`generic-kernel` fallback entry, the `nixkernel-verify` unit, `aesni_intel` in
+`boot.initrd.availableKernelModules`, and the declared cache in
+`nix.settings.extra-substituters`/`extra-trusted-public-keys`. Forcing
+`nixkernel.level = "zen4"` on it fails evaluation, naming what the declared CPU lacks.
 
 ## Options
 
-| Option | Default | |
-|---|---|---|
-| `enable` | `false` | |
-| `source` | `pkgs.cachyosKernels or { }` | the source's package sets |
-| `line` | `"latest"` | the CachyOS line (`latest`, `lts`, `bore`, ...) |
-| `lto` | `true` | the `-lto` builds |
-| `preference` | `znver5 zen4 x86_64-v4 x86_64-v3` | see Levels |
-| `level` | from `preference` | force one; refused if the CPU cannot run it |
-| `fallback.{enable,name}` | `true`, `"generic-kernel"` | guard 2 |
-| `verify.enable` | `true` | guard 3 |
-| `cache.{enable,substituter,publicKey}` | `true`, and **no default pair** | `extra-substituters`/`extra-trusted-public-keys`; with the cache enabled the host must set both, and the pair compromised on 2026-10-15 is refused |
-| `zfs.cachyos` | `true` | `zfs_cachyos` at CachyOS levels; `false` keeps nixpkgs' ZFS (needs a line under the OpenZFS cap) |
-| `floors` | `{ }` | kernel versions other domains require |
-| `transparentHugepage` | `null` | THP belongs to nixram (`nixram.thp`); set only on a host without nixram |
-| `initrdAesni` | `true` | `aesni_intel` in the initrd at CachyOS levels |
+All options live under `nixkernel`. Types and defaults are those of
+[`modules/nixkernel.nix`](modules/nixkernel.nix).
 
-Every option is documented in [`modules/nixkernel.nix`](modules/nixkernel.nix); the design and the
-reasoning behind each default are in [`docs/index.md`](docs/index.md).
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixkernel.enable` | bool | `false` | Enable the module. |
+| `nixkernel.source` | attrs | `pkgs.cachyosKernels or { }` | The kernel source's package sets, `linuxPackages-cachyos-<line>[-lto][-<level>]`. |
+| `nixkernel.line` | non-empty string | `"latest"` | The CachyOS kernel line (`latest`, `lts`, `bore`, `server`, `hardened`, ...). |
+| `nixkernel.lto` | bool | `true` | Use the `-lto` (ThinLTO) package sets. |
+| `nixkernel.preference` | list of level names | `[ "znver5" "zen4" "x86_64-v4" "x86_64-v3" ]` | Levels in order of preference for the automatic choice. |
+| `nixkernel.level` | level name | first runnable and offered level of `preference`; `generic` if none | The level this system runs; set only to force one. |
+| `nixkernel.fallback.enable` | bool | `true` | Keep the generic-kernel fallback specialisation in every generation. |
+| `nixkernel.fallback.name` | string matching `[A-Za-z0-9_-]+` | `"generic-kernel"` | Name and boot-menu label of the fallback specialisation. |
+| `nixkernel.verify.enable` | bool | `true` | Enable the `nixkernel-verify` post-boot oneshot unit. |
+| `nixkernel.cache.enable` | bool | `true` | Declare the source's binary cache in `nix.settings`. |
+| `nixkernel.cache.substituter` | null or string | `null` | URL of the binary cache. |
+| `nixkernel.cache.publicKey` | null or string | `null` | Signing key of that cache. |
+| `nixkernel.zfs.cachyos` | bool | `true` | At CachyOS levels, use the source's matching `zfs_cachyos`. |
+| `nixkernel.floors` | attrs of submodule | `{ }` | Minimum kernel versions required by other domains. |
+| `nixkernel.floors.<name>.version` | string | (required) | The lowest kernel version that satisfies the requirement. |
+| `nixkernel.floors.<name>.reason` | string | (required) | Who needs the floor and why, for the assertion message. |
+| `nixkernel.transparentHugepage` | null, or `"always"`, `"madvise"`, `"never"` | `null` | Value of `transparent_hugepage=` on the kernel command line at CachyOS levels. |
+| `nixkernel.initrdAesni` | bool | `true` | Add `aesni_intel` to `boot.initrd.availableKernelModules` at CachyOS levels. |
+| `nixkernel.cpuCheck` | package (read-only, internal) | the generated `nixkernel-verify` script | The unit's script, exposed for the flake checks. |
+
+With `cache.enable = true` (the default), `cache.substituter` and `cache.publicKey` must both be
+set; an evaluation without them is refused rather than left to compile the kernel. There is no
+default pair on purpose: a signing key a host trusts is that host's decision. The pair that was
+compromised on 2026-10-15 is refused by an assertion even when a host sets it explicitly.
+`cache.enable = false` needs neither.
+
+`nixkernel.zfs.cachyos = false` keeps nixpkgs' ZFS, which requires a kernel line under the OpenZFS
+kernel cap (for example `lts`). `nixkernel.transparentHugepage` renders nothing by default because
+transparent hugepages belong to nixram; set it only on a host without nixram.
+
+## Flake outputs
+
+| Output | Contents |
+|---|---|
+| `nixosModules.nixkernel` | The NixOS module. |
+| `nixosModules.default` | The same module. |
+| `lib.levels` | The level catalogue and functions of [`lib/levels.nix`](lib/levels.nix): `levels`, `cpuinfoVendor`, `missing`, `select`, `kernelAttr`, `cpuinfoOf`. |
+| `checks.<system>` | `eval-tests`, `verify-unit`, `format` (see below). |
+| `formatter.<system>` | `nixfmt`. |
+
+The checks and the formatter are defined for `x86_64-linux` only.
+
+## Checks and tests
+
+`checks.x86_64-linux` contains three outputs:
+
+| Check | What it verifies |
+|---|---|
+| `eval-tests` | Evaluation only, no build. Runs the checks in `checks/levels.nix` against the plain functions of `lib/levels.nix` (preference order, psABI cap, vendor requirement, recorded flags, the no-facts case, package-set names, cumulative flag lists) and the checks in `checks/module.nix` against the module evaluated through nixpkgs' `eval-config` (selected kernel and ZFS, rendered settings, every refusal, the fallback specialisation, floors, and the level option type). Fails with the list of failing checks. |
+| `verify-unit` | Builds the `nixkernel-verify` script as the module generates it for a tuned host and runs it against generated `/proc/cpuinfo` look-alikes: a matching CPU passes, a CPU with one processor missing a flag fails naming that flag, an empty file fails, another vendor fails, and the `generic` level passes on any processor. |
+| `format` | `nixfmt --check` over every `.nix` file. |
+
+The same checks run through `nix flake check`, or individually as
+`nix build .#checks.x86_64-linux.<name>`. Continuous integration is selected in `.ci/ccid.toml`:
+the `verify` job runs the `native` and `list` checks on pushes and pull requests, and the `heavy`
+job runs the `all-systems` check manually (it needs more memory).
+
+## Integration with the other `nix*` repositories
+
+- Flake inputs: `nixpkgs` only, and it is checks-only. The module uses the `pkgs` and `lib` that the
+  consumer's evaluation passes in, so a consumer that follows or ignores this input pays no second
+  nixpkgs.
+- No other family repository is a flake input of nixkernel.
+- `nixnas` lists nixkernel as a flake input.
+- nixcpu: nixkernel reads `config.nixcpu.{arch,vendor,microarch,features}` by option value when
+  nixcpu is composed and enabled, never through a flake input. Without nixcpu, only `generic` and
+  `x86_64-v1` are allowed.
+- nixboot: nixkernel writes no boot-loader configuration. The fallback is a specialisation that the
+  boot loader lists by itself; it adds one more kernel and initrd per generation, so the number of
+  generations kept on the boot partition (nixboot's concern) must allow for two kernels each.
+- nixram: transparent hugepages belong to nixram. nixkernel renders `transparent_hugepage=` only
+  when `nixkernel.transparentHugepage` is explicitly set.
+- nixfs and other domains: a domain that needs a minimum kernel version supplies it as
+  `nixkernel.floors.<name> = { version; reason; }`; nixkernel enforces it for the booted kernel and
+  for the fallback entry.
 
 ## Non-goals
 
 - No kernel is built here, and a combination the source does not publish is refused rather than
   compiled: a from-source kernel on the build host takes hours.
 - No CPU facts are probed at evaluation. nixcpu states them; nixkernel only compares.
-- No scheduler, preemption or power tuning. The CachyOS kernel is `PREEMPT_DYNAMIC`, so
-  `preempt=` on the command line changes the model without another kernel; nixkernel does not set it.
-- No memory (nixram), network (nixnet) or filesystem (nixfs) parameters, even on the kernel command
-  line: each belongs to its domain.
-
-## Status
-
-Experimental. Measured: `nix flake check` passes on `x86_64-linux` (eval tests of the level choice
-and of the module in both directions, the post-boot script against cpuinfo look-alikes, formatting);
-moving two production configurations onto it left one system store path identical and changed only
-the post-boot unit's name and messages in the other. Not measured here: the
-performance difference between levels, and whether the 7.x initrd still lacks `aesni_intel`. Open
-questions are in [`experiments/README.md`](experiments/README.md).
+- No scheduler, preemption or power tuning. The CachyOS kernel is `PREEMPT_DYNAMIC`, so `preempt=`
+  on the command line changes the model without another kernel; nixkernel does not set it.
+- No memory (nixram), network (nixnet) or filesystem (nixfs) parameters: each belongs to its domain.
 
 ## Licence
 
