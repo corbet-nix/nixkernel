@@ -133,6 +133,7 @@ All options live under `nixkernel`. Types and defaults are those of
 | `nixkernel.floors.<name>.reason` | string | (required) | Who needs the floor and why, for the assertion message. |
 | `nixkernel.transparentHugepage` | null, or `"always"`, `"madvise"`, `"never"` | `null` | Value of `transparent_hugepage=` on the kernel command line at CachyOS levels. |
 | `nixkernel.initrdAesni` | bool | `true` | Add `aesni_intel` to `boot.initrd.availableKernelModules` at CachyOS levels. |
+| `nixkernel.androidBinder` | `"kernel"` or `"rust"` | `"kernel"` | `rust` builds the Rust binder driver in (container Android: redroid, Waydroid) by overriding the kernel's configuration; needs `lto = false`. Linux 7.4 removed the C driver, so `kernel` means no binder from 7.4 on. |
 | `nixkernel.cpuCheck` | package (read-only, internal) | the generated `nixkernel-verify` script | The unit's script, exposed for the flake checks. |
 
 With `cache.enable = true` (the default), `cache.substituter` and `cache.publicKey` must both be

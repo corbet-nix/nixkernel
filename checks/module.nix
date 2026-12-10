@@ -207,6 +207,81 @@ in
     && bare.boot.zfs.package.name != "zfs-cachyos-x86_64-v3"
   ) "with fallback, verify, cache, THP, aesni and zfs.cachyos off only the kernel may change")
 
+  # Catches: the Rust binder not reaching the kernel, the C driver left on a kernel before 7.4 (it excludes the Rust one),
+  # the C driver's symbols forced on a 7.4 kernel (where they do not exist), or the override applied without being asked.
+  (check "module/android-binder-rust-overrides-the-kernel-configuration"
+    (
+      let
+        asked =
+          extra:
+          eval (
+            lib.recursiveUpdate zen3 (
+              lib.recursiveUpdate {
+                nixkernel = {
+                  level = "x86_64-v3";
+                  lto = false;
+                  androidBinder = "rust";
+                };
+              } extra
+            )
+          );
+        plain = asked { };
+        rc = asked { nixkernel.line = "rc"; };
+        cfgOf = c: c.boot.kernelPackages.kernel.nixkernelTestExtraConfig;
+        notAsked = eval (
+          lib.recursiveUpdate zen3 {
+            nixkernel = {
+              level = "x86_64-v3";
+              lto = false;
+            };
+          }
+        );
+      in
+      refusals plain == [ ]
+      && plain.boot.kernelPackages.nixkernelTestLevel == "x86_64-v3-plain"
+      && (cfgOf plain) ? ANDROID_BINDER_IPC_RUST
+      && (cfgOf plain) ? RUST
+      && (cfgOf plain) ? ANDROID_BINDER_IPC
+      && (cfgOf plain) ? ANDROID_BINDERFS
+      && refusals rc == [ ]
+      && rc.boot.kernelPackages.nixkernelTestLevel == "x86_64-v3-rc"
+      && (cfgOf rc) ? ANDROID_BINDER_IPC_RUST
+      && !((cfgOf rc) ? ANDROID_BINDER_IPC)
+      && !((cfgOf rc) ? ANDROID_BINDERFS)
+      && notAsked.boot.kernelPackages.kernel.nixkernelTestExtraConfig == { }
+    )
+    "androidBinder = rust must hand RUST and ANDROID_BINDER_IPC_RUST to the kernel, switch the C driver off before 7.4 only, and change nothing when not asked"
+  )
+
+  # Catches: the ThinLTO kernel accepted with the Rust binder (its configuration would silently lose RUST), or the check
+  # refusing a kernel it should accept.
+  (check "module/android-binder-rust-needs-a-kernel-without-lto"
+    (
+      let
+        ltoHost = eval (
+          lib.recursiveUpdate zen3 {
+            nixkernel = {
+              level = "x86_64-v3";
+              androidBinder = "rust";
+            };
+          }
+        );
+        generic = eval (
+          lib.recursiveUpdate zen3 {
+            nixkernel = {
+              level = "generic";
+              androidBinder = "rust";
+            };
+          }
+        );
+      in
+      refusedWith ltoHost "needs nixkernel.lto = false"
+      && refusals generic == [ ]
+      && !(generic.boot.kernelPackages.kernel ? nixkernelTestExtraConfig)
+    )
+    "the Rust binder on an LTO kernel must be refused naming the dependency; the generic kernel (the fallback entry) is left alone"
+  )
+
   # Catches: an unknown level accepted by the option type.
   (check "module/an-unknown-level-fails-by-type" (
     !(builtins.tryEval (builtins.seq (forced "znver9" zen5).nixkernel.level true)).success

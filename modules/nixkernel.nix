@@ -74,6 +74,7 @@ let
 
   level = cfg.level;
   cachyos = level != "generic";
+  rustBinder = cfg.androidBinder == "rust";
   # A CachyOS level whose package set exists; the assertions refuse every other CachyOS level.
   active = cachyos && offered level;
   need = k.levels.${level};
@@ -81,6 +82,27 @@ let
   offeredLines = lib.filter (lib.hasPrefix "linuxPackages-cachyos-${cfg.line}") (
     lib.attrNames cfg.source
   );
+
+  # The kernel configuration that selects the Rust binder driver, for a kernel of this version (compared as
+  # major.minor: Nix orders "7.4" before "7.4-rc1", so a plain comparison would call the release older than its rc).
+  #   - `RUST` is forced on: the driver is written in Rust.
+  #   - Before 7.4 the C driver is nixpkgs' default (`ANDROID_BINDER_IPC`, with its filesystem
+  #     `ANDROID_BINDERFS`) and excludes the Rust one (`depends on !ANDROID_BINDER_IPC`), so both are
+  #     forced off. The Rust driver brings its own binderfs (`mount -t binder`, rust_binderfs.c).
+  #   - From 7.4 on the C driver and `ANDROID_BINDERFS` no longer exist (kernel commit fd2bc059ed46,
+  #     merged with 330517c63aa9), and nixpkgs' own settings for them are optional and fall away:
+  #     without `ANDROID_BINDER_IPC_RUST` that kernel has no binder at all.
+  binderConfig =
+    version:
+    with lib.kernel;
+    {
+      RUST = lib.mkForce yes;
+      ANDROID_BINDER_IPC_RUST = lib.mkForce yes;
+    }
+    // lib.optionalAttrs (lib.versionOlder (lib.versions.majorMinor version) "7.4") {
+      ANDROID_BINDER_IPC = lib.mkForce no;
+      ANDROID_BINDERFS = lib.mkForce no;
+    };
 
   # The check the unit runs. It takes the path of a cpuinfo file as its argument (default
   # /proc/cpuinfo), so the flake checks run the very same script against fixtures. Every processor
@@ -322,6 +344,32 @@ in
       '';
     };
 
+    androidBinder = mkOption {
+      type = types.enum [
+        "kernel"
+        "rust"
+      ];
+      default = "kernel";
+      example = "rust";
+      description = ''
+        Which Android binder driver the CachyOS kernel carries (container Android such as redroid
+        and Waydroid needs binder and binderfs).
+
+        `kernel` leaves the kernel's own configuration: the C driver with binderfs before Linux 7.4,
+        and NO binder at all from 7.4 on, where the C driver was removed.
+
+        `rust` builds the Rust driver in (`ANDROID_BINDER_IPC_RUST`, which brings its own binderfs)
+        and, before 7.4, turns the C driver off. The kernel is then overridden with that
+        configuration, so it is no longer the one the source's binary cache holds and compiles on
+        the build host. It needs `nixkernel.lto = false`: the kernel's `RUST` option depends on
+        `!DEBUG_INFO_BTF || (PAHOLE_HAS_LANG_EXCLUDE && !LTO)`, and BTF stays on because eBPF needs it.
+        The `hardened` line is not supported (it disables Rust). The fallback entry's generic kernel
+        keeps nixpkgs' default.
+        The Rust binderfs reports its own superblock magic (0x6c6f6f71, not 0x6c6f6f70), so
+        userspace that identifies binderfs by that magic must accept both.
+      '';
+    };
+
     cpuCheck = mkOption {
       type = types.package;
       readOnly = true;
@@ -356,6 +404,22 @@ in
           nixkernel: the level `${level}` cannot run on this host: its declared CPU lacks ${lib.concatStringsSep ", " lacking}.
           A kernel built for a level the CPU does not have does not boot. Take a lower level (nixkernel.preference
           does it by itself when nixkernel.level is not forced), or declare the CPU again in nixcpu if the host changed.
+        '';
+      }
+      {
+        assertion = !(rustBinder && active) || !cfg.lto;
+        message = ''
+          nixkernel: nixkernel.androidBinder = "rust" needs nixkernel.lto = false. The kernel's `RUST` option depends on
+          `!DEBUG_INFO_BTF || (PAHOLE_HAS_LANG_EXCLUDE && !LTO)`, so a ThinLTO kernel with BTF cannot have the Rust
+          binder, and the configuration would drop it without an error. BTF is not an option to drop: eBPF needs it.
+        '';
+      }
+      {
+        assertion =
+          !(rustBinder && active) || lib.versionAtLeast config.boot.kernelPackages.kernel.version "6.18";
+        message = ''
+          nixkernel: nixkernel.androidBinder = "rust" needs Linux 6.18 or newer, where the Rust binder driver exists; the
+          selected kernel is ${config.boot.kernelPackages.kernel.version}.
         '';
       }
       {
@@ -398,7 +462,20 @@ in
 
     # A level the source does not offer leaves the kernel alone; the assertion above refuses it with
     # the list of what the source does offer (a throw here would pre-empt that message).
-    boot.kernelPackages = mkIf active cfg.source.${attrOf level};
+    boot.kernelPackages = mkIf active (
+      let
+        levelSet = cfg.source.${attrOf level};
+      in
+      if rustBinder then
+        # Replacing `kernel` in the set rebuilds everything that is built against it (the modules, ZFS).
+        levelSet.extend (
+          _: prev: {
+            kernel = prev.kernel.override { structuredExtraConfig = binderConfig prev.kernel.version; };
+          }
+        )
+      else
+        levelSet
+    );
     # The matching CachyOS ZFS; at `generic` the kernel and ZFS stay as nixpkgs has them.
     boot.zfs.package = mkIf (active && cfg.zfs.cachyos) config.boot.kernelPackages.zfs_cachyos;
 

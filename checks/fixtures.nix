@@ -20,19 +20,40 @@
 let
   k = import ../lib/levels.nix { inherit lib; };
 
-  stubSet =
-    level:
+  # The real sets' `kernel` is overridable with a `structuredExtraConfig` (the source's mkCachyKernel), and NixOS itself
+  # overrides it once more with a function of the original arguments (nixos/modules/system/boot/kernel.nix). The stub
+  # composes the same way: every override adds its `structuredExtraConfig` to `nixkernelTestExtraConfig`, and nothing is
+  # built. It reports the version a test asks for.
+  stubKernel =
+    version: extra: kernel:
+    kernel
+    // {
+      inherit version;
+      nixkernelTestExtraConfig = extra;
+      override =
+        f:
+        stubKernel version (
+          extra // ((if lib.isFunction f then f { } else f).structuredExtraConfig or { })
+        ) kernel;
+    };
+  stubSetAt =
+    version: level:
     pkgs.linuxPackages.extend (
-      _: _: {
+      _: prev: {
         nixkernelTestLevel = level;
         zfs_cachyos = pkgs.writeText "zfs-cachyos-${level}" "";
+        kernel = stubKernel version { } prev.kernel;
       }
     );
+  stubSet = stubSetAt "7.3.8";
   source = {
     "linuxPackages-cachyos-latest-lto" = stubSet "x86_64-v1";
     "linuxPackages-cachyos-latest-lto-x86_64-v3" = stubSet "x86_64-v3";
     "linuxPackages-cachyos-latest-lto-x86_64-v4" = stubSet "x86_64-v4";
     "linuxPackages-cachyos-latest-lto-zen4" = stubSet "zen4";
+    # Without LTO, and a 7.4 line: the shapes of the Rust binder checks.
+    "linuxPackages-cachyos-latest-x86_64-v3" = stubSet "x86_64-v3-plain";
+    "linuxPackages-cachyos-rc-x86_64-v3" = stubSetAt "7.4-rc5" "x86_64-v3-rc";
   };
 
   nixcpuShape =
