@@ -35,8 +35,8 @@ let
 
   cfg = config.nixkernel;
 
-  # The cache pair of the kernel source that was compromised on 2026-10-15 (xddxdd/nix-cachyos-kernel issue #110). It is
-  # refused even when a host sets it explicitly. Its replacement (announced by the maintainer on 2026-10-24) is NOT a
+  # The cache pair of the kernel source that was compromised (xddxdd/nix-cachyos-kernel issue #110). It is
+  # refused even when a host sets it explicitly. Its replacement (announced by the maintainer) is NOT a
   # default here: a signing key a host trusts is that host's decision, see `cache`.
   compromisedCache = {
     host = "attic.xuyh0120.win";
@@ -240,8 +240,8 @@ in
         example = "https://cache.example.org/kernels";
         description = ''
           The binary cache of the kernel source. No default, on purpose: it is a trust decision, and
-          a default outlives the reasons it was right. The source's cache was compromised on
-          2026-10-15 (nix-cachyos-kernel issue #110); a default naming it would have kept every
+          a default outlives the reasons it was right. The source's cache was compromised
+          (nix-cachyos-kernel issue #110); a default naming it would have kept every
           host that never set the option trusting it. Take the pair from the maintainer's
           announcement (the `nixConfig` of the source's release branch) and keep it in one place of
           the consumer. The compromised pair is refused by an assertion.
@@ -338,14 +338,14 @@ in
         message = ''
           nixkernel: nixkernel.cache.enable is true, but nixkernel.cache.substituter and nixkernel.cache.publicKey are not both
           set. There is no default pair: a signing key a host trusts is the host's decision (the source's old cache was
-          compromised on 2026-10-15). Set both from the maintainer's announcement, or set nixkernel.cache.enable = false
+          compromised). Set both from the maintainer's announcement, or set nixkernel.cache.enable = false
           and supply the kernel another way; without a cache the kernel compiles on the build host for hours.
         '';
       }
       {
         assertion = !cfg.cache.enable || !cacheCompromised;
         message = ''
-          nixkernel: nixkernel.cache names the cache pair that was compromised on 2026-10-15 (${compromisedCache.host},
+          nixkernel: nixkernel.cache names the cache pair that was compromised (${compromisedCache.host},
           key ${compromisedCache.publicKey}); trusting it lets whoever holds the key put arbitrary code into the kernel and
           every module built on it. Use the replacement the maintainer announced, or set nixkernel.cache.enable = false.
         '';

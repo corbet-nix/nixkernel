@@ -138,7 +138,7 @@ All options live under `nixkernel`. Types and defaults are those of
 With `cache.enable = true` (the default), `cache.substituter` and `cache.publicKey` must both be
 set; an evaluation without them is refused rather than left to compile the kernel. There is no
 default pair on purpose: a signing key a host trusts is that host's decision. The pair that was
-compromised on 2026-10-15 is refused by an assertion even when a host sets it explicitly.
+compromised upstream is refused by an assertion even when a host sets it explicitly.
 `cache.enable = false` needs neither.
 
 `nixkernel.zfs.cachyos = false` keeps nixpkgs' ZFS, which requires a kernel line under the OpenZFS

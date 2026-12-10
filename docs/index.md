@@ -25,10 +25,10 @@ nixkernel declares it (`cache.*`) as `extra-substituters`/`extra-trusted-public-
 `extra-` form survives a host that sets its own substituter list with `mkForce`.
 
 **The module has no default for the cache URL and key.** A signing key a host trusts is that host's
-decision. The maintainer's cache was compromised on 2026-10-15
+decision. The maintainer's cache was compromised
 ([xddxdd/nix-cachyos-kernel#110](https://github.com/xddxdd/nix-cachyos-kernel/issues/110)); a
 module default naming it kept every host that never set the option trusting a key whose holder could
-sign arbitrary store paths. The replacement pair, announced by the maintainer on 2026-10-24, is the
+sign arbitrary store paths. The replacement pair, announced by the maintainer, is the
 `nixConfig` of the source's `release` branch; a consumer copies it into one place of its own
 configuration and checks it against that announcement before trusting it. With `cache.enable` true
 (the default) and no pair, evaluation is refused with a message that says so, instead of silently

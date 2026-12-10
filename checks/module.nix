@@ -72,7 +72,7 @@ in
   )
 
   # Catches: a default pair coming back. A host that never declared a cache must not get a trust root nobody chose;
-  # the incident of 2026-10-15 was exactly a default naming a compromised cache.
+  # an earlier version of this module hit exactly that: a default naming a compromised cache.
   (check "module/cache-without-a-pair-is-refused"
     (
       let
@@ -130,7 +130,7 @@ in
       && refusals off == [ ]
       && !(lib.elem compromisedCache.publicKey (off.nix.settings.extra-trusted-public-keys or [ ]))
     )
-    "the pair of 2026-10-15 must be refused by URL and by key while the cache is enabled, and never rendered"
+    "the compromised pair must be refused by URL and by key while the cache is enabled, and never rendered"
   )
 
   # Catches: the fallback entry missing, or running a CachyOS kernel or ZFS.

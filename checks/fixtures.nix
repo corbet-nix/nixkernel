@@ -61,7 +61,7 @@ let
     substituter = "https://cache.test.invalid/kernels";
     publicKey = "test-cache-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
   };
-  # The pair that was compromised on 2026-10-15; the module refuses it.
+  # The pair that was compromised upstream; the module refuses it.
   compromisedCache = {
     substituter = "https://attic.xuyh0120.win/lantian";
     publicKey = "lantian:EeAUQ+W+6r7EtwnmYjeVwx5kOGEBpjlBfPlzGlTNvHc=";
