@@ -28,6 +28,43 @@ let
         zfs_cachyos = pkgs.writeText "zfs-cachyos-${level}" "";
       }
     );
+  stubGenericAt =
+    version:
+    pkgs.linuxPackages.extend (
+      _: prev:
+      let
+        # boot.kernelPackages.apply calls super.kernel.override, so wrap override to keep the stub version.
+        wrap =
+          drv:
+          drv
+          // {
+            inherit version;
+            override = args: wrap (drv.override args);
+          };
+      in
+      {
+        kernel = wrap prev.kernel;
+      }
+    );
+  stubSetAt =
+    version: level:
+    pkgs.linuxPackages.extend (
+      _: prev:
+      let
+        wrap =
+          drv:
+          drv
+          // {
+            inherit version;
+            override = args: wrap (drv.override args);
+          };
+      in
+      {
+        nixkernelTestLevel = level;
+        zfs_cachyos = pkgs.writeText "zfs-cachyos-${level}" "";
+        kernel = wrap prev.kernel;
+      }
+    );
   source = {
     "linuxPackages-cachyos-latest-lto" = stubSet "x86_64-v1";
     "linuxPackages-cachyos-latest-lto-x86_64-v3" = stubSet "x86_64-v3";
@@ -145,6 +182,8 @@ in
   inherit
     k
     source
+    stubGenericAt
+    stubSetAt
     eval
     evalWith
     cpu

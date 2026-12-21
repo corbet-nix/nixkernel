@@ -211,6 +211,17 @@ in
         default = "generic-kernel";
         description = "The name of the fallback specialisation, which is also its label in the boot menu.";
       };
+      kernelPackages = mkOption {
+        type = types.nullOr types.attrs;
+        default = null;
+        example = literalExpression "pkgs.linuxPackages_latest";
+        description = ''
+          The kernel package set for the fallback specialisation when nixpkgs' default kernel
+          (usually LTS) is older than `nixkernel.floors` or unsuitable for the host. `null` (the
+          default) leaves `boot.kernelPackages` untouched in the fallback entry so nixpkgs' default
+          applies.
+        '';
+      };
     };
 
     verify.enable = mkOption {
@@ -430,7 +441,12 @@ in
 
     # Guard 2: the entry stays in every generation. It is the same system on the generic kernel.
     specialisation = mkIf cfg.fallback.enable {
-      ${cfg.fallback.name}.configuration.nixkernel.level = lib.mkForce "generic";
+      ${cfg.fallback.name}.configuration = {
+        nixkernel.level = lib.mkForce "generic";
+      }
+      // lib.optionalAttrs (cfg.fallback.kernelPackages != null) {
+        boot.kernelPackages = lib.mkForce cfg.fallback.kernelPackages;
+      };
     };
   };
 }

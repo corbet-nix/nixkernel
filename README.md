@@ -63,9 +63,9 @@ The flake exposes `nixosModules.nixkernel` (also `nixosModules.default`) and the
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    nixkernel.url = "git+https://git.corbet.ch/corbet-nix/nixkernel.git?allRefs=1";
+    nixkernel.url = "git+https://git.corbet.ch/corbet-nix/nixkernel.git";
     nixkernel.inputs.nixpkgs.follows = "nixpkgs";
-    nixcpu.url = "git+https://git.corbet.ch/corbet-nix/nixcpu-corbet-ch.git?allRefs=1";
+    nixcpu.url = "git+https://git.corbet.ch/corbet-nix/nixcpu-corbet-ch.git";
     # The kernel source. Its nixpkgs must NOT follow yours: the binary cache holds the kernels
     # only for the source's own pin.
     nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
@@ -123,6 +123,7 @@ All options live under `nixkernel`. Types and defaults are those of
 | `nixkernel.level` | level name | first runnable and offered level of `preference`; `generic` if none | The level this system runs; set only to force one. |
 | `nixkernel.fallback.enable` | bool | `true` | Keep the generic-kernel fallback specialisation in every generation. |
 | `nixkernel.fallback.name` | string matching `[A-Za-z0-9_-]+` | `"generic-kernel"` | Name and boot-menu label of the fallback specialisation. |
+| `nixkernel.fallback.kernelPackages` | null or attrs | `null` | Kernel package set for the fallback specialisation when nixpkgs' default is older than `nixkernel.floors` or unsuitable (for example `pkgs.linuxPackages_latest`). |
 | `nixkernel.verify.enable` | bool | `true` | Enable the `nixkernel-verify` post-boot oneshot unit. |
 | `nixkernel.cache.enable` | bool | `true` | Declare the source's binary cache in `nix.settings`. |
 | `nixkernel.cache.substituter` | null or string | `null` | URL of the binary cache. |

@@ -4,6 +4,8 @@
 { lib, fixtures }:
 let
   inherit (fixtures)
+    stubGenericAt
+    stubSetAt
     eval
     evalWith
     zen5
@@ -211,4 +213,80 @@ in
   (check "module/an-unknown-level-fails-by-type" (
     !(builtins.tryEval (builtins.seq (forced "znver9" zen5).nixkernel.level true)).success
   ) "a level outside lib/levels.nix must be a type error")
+
+  # Catches: fallback.kernelPackages not overriding the fallback kernel, or failing to satisfy floors.
+  (check "module/fallback-kernel-packages-satisfies-high-floor" (
+    let
+      highSource = fixtures.source // {
+        "linuxPackages-cachyos-latest-lto-zen4" = stubSetAt "99.2" "zen4";
+      };
+      highFloor = {
+        high = {
+          version = "99.0";
+          reason = "high floor";
+        };
+      };
+      withoutFallback = eval (
+        zen5
+        // {
+          nixkernel = {
+            source = lib.mkForce highSource;
+            floors = highFloor;
+          };
+        }
+      );
+      withFallback = eval (
+        zen5
+        // {
+          nixkernel = {
+            source = lib.mkForce highSource;
+            floors = highFloor;
+            fallback.kernelPackages = stubGenericAt "99.1";
+          };
+        }
+      );
+      fb = withFallback.specialisation.generic-kernel.configuration;
+    in
+    refusals withoutFallback == [ ]
+    && refusedWith withoutFallback.specialisation.generic-kernel.configuration "floor `high` = 99.0"
+    && refusals withFallback == [ ]
+    && refusals fb == [ ]
+    && fb.nixkernel.level == "generic"
+    && fb.boot.kernelPackages.kernel.version == "99.1"
+    && !(fb.boot.kernelPackages ? nixkernelTestLevel)
+    && fb.boot.zfs.package.name != "zfs-cachyos-zen4"
+    && optionsOf.fallback.kernelPackages.default == null
+  ) "fallback.kernelPackages must satisfy high floors in the fallback entry while staying generic")
+
+  # Catches: non-LTO server line at x86_64-v1 without nixcpu failing to select or validate floors.
+  (check "module/server-line-non-lto-v1-without-nixcpu"
+    (
+      let
+        serverHost = evalWith false {
+          nixkernel = {
+            line = "server";
+            lto = false;
+            level = "x86_64-v1";
+            zfs.cachyos = false;
+            source = fixtures.source // {
+              "linuxPackages-cachyos-server" = stubSetAt "99.2" "server-v1";
+            };
+            fallback.kernelPackages = stubGenericAt "99.1";
+            floors.fs = {
+              version = "99.0";
+              reason = "filesystem floor";
+            };
+          };
+        };
+        fb = serverHost.specialisation.generic-kernel.configuration;
+      in
+      refusals serverHost == [ ]
+      && serverHost.boot.kernelPackages.nixkernelTestLevel == "server-v1"
+      && serverHost.boot.zfs.package.name != "zfs-cachyos-server-v1"
+      && refusals fb == [ ]
+      && fb.nixkernel.level == "generic"
+      && fb.boot.kernelPackages.kernel.version == "99.1"
+    )
+    "non-LTO server line at x86_64-v1 without nixcpu must select the server kernel and generic fallback"
+  )
 ]

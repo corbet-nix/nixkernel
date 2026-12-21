@@ -80,6 +80,9 @@ the point: a level copied from another host's configuration is caught before any
 
 **The fallback entry.** `specialisation.<fallback.name>` is the same system with
 `nixkernel.level = "generic"`: nixpkgs' kernel, its stock ZFS, none of the CachyOS-level
+adjustments. Hosts whose `nixkernel.floors` exceed nixpkgs' default kernel can set
+`nixkernel.fallback.kernelPackages` (for example to `pkgs.linuxPackages_latest`) so the fallback
+entry satisfies the floors while staying on `generic` with stock ZFS and no CachyOS-level
 adjustments. The boot loader lists it under every generation, so it survives as long as the
 generation does. It costs one more kernel and initrd per generation on the boot partition; the
 number of generations kept there is the boot loader's setting (nixboot's `generations.keep`), sized
