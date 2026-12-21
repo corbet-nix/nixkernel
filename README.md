@@ -210,11 +210,13 @@ The checks and the formatter are defined for `x86_64-linux` only.
 configurations, parameterized so that no host name and no cache pair is baked in: the caller
 supplies every value. Each `*Errors` function returns a list of messages (`[ ]` means pass), so
 the rules can be tested at evaluation; each `mk*Check` wraps the same list in a derivation that
-fails with the full list.
+fails with the full list. The error text reaches that derivation through a `messages` file
+(`pkgs.writeText`) rather than being inlined in the build script, so messages containing quotes
+or shell syntax cannot break out of the script; the script prints the file to stderr on failure.
 
 | Function | What it proves |
 |---|---|
-| `cacheTrustErrors { nixosConfigurations ?, systemConfigs ?, expectedCache, requireHosts ? [ ] }` | No NixOS host (`nix.settings`) and no system-manager host (`nix/nix.custom.conf`) trusts the compromised pair of `lib.compromisedCache`; the expected substituter and key come as a pair on every host; every host in `requireHosts` exists and carries both. |
+| `cacheTrustErrors { nixosConfigurations ?, systemConfigs ?, expectedCache, requireHosts ? [ ] }` | No NixOS host (`nix.settings`: `substituters`/`extra-substituters`, `trusted-public-keys`/`extra-trusted-public-keys`) and no system-manager host (`nix/nix.custom.conf`: the same four keys on their lines) trusts the compromised pair of `lib.compromisedCache`; the expected substituter and key come as a pair on every host; every host in `requireHosts` exists and carries both. |
 | `mkCacheTrustCheck { pkgs, ... }` | The cache-trust derivation over the same arguments. |
 | `fleetEvalErrors { nixosConfigurations, requireCpuFeatures ?, checkAvx512Degrade ? }` | On every configuration with `nixkernel.enable`: no failing `nixkernel:` assertion, the kernel and ZFS match the level, the fallback entry is present and generic, and (when `checkAvx512Degrade`) a CPU stripped of its AVX-512 flags drops to `x86_64-v3` while a forced `zen4` is refused. `requireCpuFeatures = true` additionally requires recorded `nixcpu.features` on each host. |
 | `mkFleetEvalCheck { pkgs, ... }` | The fleet-evaluation derivation over the same arguments. |

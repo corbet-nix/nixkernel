@@ -43,10 +43,11 @@ let
       "trusted-public-keys"
       "extra-trusted-public-keys"
     ];
-  # the system-manager hosts write one file; the words of its two lines are what Nix reads
+  # the system-manager hosts write one file; the words of its lines are what Nix reads.
+  # Both the plain keys and their `extra-` counterparts count, as on the NixOS path.
   customConf = config: config.environment.etc."nix/nix.custom.conf".text or null;
   smWords =
-    config: key:
+    config: keys:
     let
       text = customConf config;
     in
@@ -55,12 +56,25 @@ let
     else
       lib.concatMap (
         line:
-        lib.optionals (lib.hasPrefix "${key} = " line) (
-          lib.splitString " " (lib.removePrefix "${key} = " line)
-        )
+        lib.concatMap (
+          key:
+          lib.optionals (lib.hasPrefix "${key} = " line) (
+            lib.splitString " " (lib.removePrefix "${key} = " line)
+          )
+        ) keys
       ) (lib.splitString "\n" text);
-  smSubstituters = config: smWords config "extra-substituters";
-  smKeys = config: smWords config "extra-trusted-public-keys";
+  smSubstituters =
+    config:
+    smWords config [
+      "substituters"
+      "extra-substituters"
+    ];
+  smKeys =
+    config:
+    smWords config [
+      "trusted-public-keys"
+      "extra-trusted-public-keys"
+    ];
 
   cacheTrustErrors =
     {

@@ -170,6 +170,19 @@ let
       '';
     };
 
+  # Same content on the plain keys instead of the `extra-` ones.
+  smPlainHost =
+    {
+      substituters ? [ ],
+      keys ? [ ],
+    }:
+    {
+      config.environment.etc."nix/nix.custom.conf".text = ''
+        substituters = ${lib.concatStringsSep " " substituters}
+        trusted-public-keys = ${lib.concatStringsSep " " keys}
+      '';
+    };
+
   cleanNixos = {
     alpha = cacheHost {
       substituters = [ testCache.substituter ];
@@ -269,6 +282,21 @@ in
       } == [ ]
     ) "hosts carrying the expected pair, both required, must pass the cache trust check")
 
+    # Catches: a clean system-manager host carrying its pair on the plain keys (not `extra-`)
+    # being reported dirty.
+    (check "lib-checks/cache-trust-clean-plain-pair-passes" (
+      checks.cacheTrustErrors {
+        systemConfigs = {
+          beta = smPlainHost {
+            substituters = [ testCache.substituter ];
+            keys = [ testCache.publicKey ];
+          };
+        };
+        expectedCache = testCache;
+        requireHosts = [ "beta" ];
+      } == [ ]
+    ) "a plain-key system-manager host carrying the expected pair, required, must pass")
+
     # Catches: a compromised, split or missing-required pair going unreported.
     (check "lib-checks/cache-trust-catches-compromised-and-split-and-missing" (
       let
@@ -282,6 +310,16 @@ in
         };
         splitUrl = cacheHost { substituters = [ testCache.substituter ]; };
         splitKey = cacheHost { keys = [ testCache.publicKey ]; };
+        compPlainUrlSM = smPlainHost {
+          substituters = [ compromisedCache.substituter ];
+          keys = [ testCache.publicKey ];
+        };
+        compPlainKeySM = smPlainHost {
+          substituters = [ testCache.substituter ];
+          keys = [ compromisedCache.publicKey ];
+        };
+        splitPlainUrlSM = smPlainHost { substituters = [ testCache.substituter ]; };
+        splitPlainKeySM = smPlainHost { keys = [ testCache.publicKey ]; };
         lacking = cacheHost { };
         e1 = checks.cacheTrustErrors {
           nixosConfigurations = {
@@ -321,6 +359,31 @@ in
           expectedCache = testCache;
           requireHosts = [ "eta" ];
         };
+        e7 = checks.cacheTrustErrors {
+          systemConfigs = {
+            theta = compPlainUrlSM;
+          };
+          expectedCache = testCache;
+        };
+        e8 = checks.cacheTrustErrors {
+          systemConfigs = {
+            iota = compPlainKeySM;
+          };
+          expectedCache = testCache;
+        };
+        e9 = checks.cacheTrustErrors {
+          systemConfigs = {
+            mu = splitPlainUrlSM;
+          };
+          expectedCache = testCache;
+          requireHosts = [ "mu" ];
+        };
+        e10 = checks.cacheTrustErrors {
+          systemConfigs = {
+            nu = splitPlainKeySM;
+          };
+          expectedCache = testCache;
+        };
       in
       e1 != [ ]
       && hasInfixAny "gamma" e1
@@ -330,6 +393,12 @@ in
       && e4 != [ ]
       && e5 != [ ]
       && e6 != [ ]
+      && e7 != [ ]
+      && hasInfixAny "theta" e7
+      && e8 != [ ]
+      && hasInfixAny "iota" e8
+      && e9 != [ ]
+      && e10 != [ ]
     ) "compromised URL/key, a split pair, and missing or lacking required hosts must each be reported")
 
     # Catches: a clean tuned host and a clean non-ZFS host reported dirty.
