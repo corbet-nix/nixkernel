@@ -20,6 +20,7 @@
     in
     {
       nixosModules.nixkernel = ./modules/nixkernel.nix;
+      nixosModules.pinned = ./modules/pinned.nix;
       nixosModules.default = self.nixosModules.nixkernel;
 
       # The level catalogue and the selection functions, for consumers that want to inspect or test
@@ -32,6 +33,7 @@
           pkgs = pkgsFor system;
           inherit lib nixpkgs system;
           nixkernelModule = self.nixosModules.nixkernel;
+          pinnedModule = self.nixosModules.pinned;
         }
       );
 

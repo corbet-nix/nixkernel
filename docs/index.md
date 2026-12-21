@@ -117,6 +117,17 @@ fallback entry's, must be at least `version`, or evaluation fails with `reason`.
 compression release/reserve accounting needs a minimum kernel, a fact nixfs owns; a host that formats
 f2fs with that recipe supplies it as a floor.
 
+## 6a. Pinning an already-evaluated kernel: `nixkernel.pinned`
+
+`nixosModules.nixkernel` selects a kernel from the source for the host it runs on. Images and
+rescue systems have the opposite need: they must boot the exact kernel package set (and matching
+ZFS) that another, already evaluated host uses, so every store path is already in the binary cache
+and nothing is re-selected or compiled. `nixosModules.pinned` (`modules/pinned.nix`) does that: it
+takes a pre-evaluated `kernelPackages` and an optional matching `zfsPackage`, writes them to
+`boot.kernelPackages` / `boot.zfs.package` unchanged, and checks at evaluation that the kernel is
+a CachyOS build at or above every declared floor and that the ZFS was built for that exact kernel.
+The two modules are alternatives — enabling both on one configuration is refused.
+
 ## 7. Boundaries
 
 | Concern | Owner |

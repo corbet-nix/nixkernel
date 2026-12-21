@@ -14,6 +14,7 @@
   nixpkgs,
   system,
   nixkernelModule,
+  pinnedModule,
 }:
 let
   fixtures = import ./fixtures.nix {
@@ -27,7 +28,19 @@ let
   };
 
   results =
-    import ./levels.nix { inherit lib fixtures; } ++ import ./module.nix { inherit lib fixtures; };
+    import ./levels.nix { inherit lib fixtures; }
+    ++ import ./module.nix { inherit lib fixtures; }
+    ++ import ./pinned.nix {
+      inherit
+        pkgs
+        lib
+        nixpkgs
+        system
+        nixkernelModule
+        pinnedModule
+        fixtures
+        ;
+    };
   failed = lib.filter (r: !r.ok) results;
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;
 in

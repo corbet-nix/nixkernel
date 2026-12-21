@@ -56,8 +56,10 @@ checked per processor; every processor of the host must satisfy the level.
 
 ## Usage
 
-The flake exposes `nixosModules.nixkernel` (also `nixosModules.default`) and the level catalogue as
-`lib.levels`. The module evaluates against the `pkgs` and `lib` of the consumer's system.
+The flake exposes `nixosModules.nixkernel` (also `nixosModules.default`), `nixosModules.pinned`
+for an already-evaluated kernel and ZFS pair (see `nixkernel.pinned` below), and the level
+catalogue as `lib.levels`. The modules evaluate against the `pkgs` and `lib` of the consumer's
+system.
 
 ```nix
 {
@@ -146,12 +148,43 @@ compromised upstream is refused by an assertion even when a host sets it explici
 kernel cap (for example `lts`). `nixkernel.transparentHugepage` renders nothing by default because
 transparent hugepages belong to nixram; set it only on a host without nixram.
 
+## `nixkernel.pinned`: an already-evaluated kernel and ZFS
+
+`nixosModules.pinned` ([`modules/pinned.nix`](modules/pinned.nix)) is for systems that must boot a
+kernel package set that was already evaluated elsewhere — a rescue image, a live ISO, a netboot
+image or an appliance handed a host's package set — so every output is already in the binary cache
+and nothing is re-selected or compiled. It is the alternative to `nixosModules.nixkernel`:
+enabling both on one configuration is refused.
+
+```nix
+nixkernel.pinned = {
+  enable = true;
+  kernelPackages = <the evaluated kernel package set>;
+  zfsPackage = <the ZFS package built for that kernel>;  # optional
+};
+```
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixkernel.pinned.enable` | bool | `false` | Pin `kernelPackages` (and optionally `zfsPackage`) instead of selecting a kernel. |
+| `nixkernel.pinned.kernelPackages` | null or attrs | `null` | The pre-evaluated kernel package set; becomes `boot.kernelPackages`. Required while enabled. |
+| `nixkernel.pinned.zfsPackage` | null or package | `null` | The matching pre-evaluated ZFS package; becomes `boot.zfs.package`. `null` leaves nixpkgs' ZFS untouched. |
+| `nixkernel.pinned.requireCachyos` | bool | `true` | Require a CachyOS kernel name and (with a paired ZFS) a CachyOS ZFS variant. |
+| `nixkernel.pinned.requireMatchingZfs` | bool | `true` | Require the ZFS package to be built for the exact pinned kernel version. |
+| `nixkernel.pinned.floors` | attrs of submodule | `{ }` | Minimum kernel versions, in the same shape as `nixkernel.floors`. |
+| `nixkernel.pinned.floors.<name>.version` | string | (required) | The lowest kernel version that satisfies the requirement. |
+| `nixkernel.pinned.floors.<name>.reason` | string | (required) | Who needs the floor and why, for the assertion message. |
+
+Every refusal is an assertion whose message starts with `nixkernel.pinned:`. The ZFS variant and
+version-match assertions apply only while a ZFS package is paired and `requireMatchingZfs` is true.
+
 ## Flake outputs
 
 | Output | Contents |
 |---|---|
-| `nixosModules.nixkernel` | The NixOS module. |
-| `nixosModules.default` | The same module. |
+| `nixosModules.nixkernel` | The NixOS module that selects the kernel. |
+| `nixosModules.pinned` | The NixOS module that pins an already-evaluated kernel package set and its matching ZFS (`nixkernel.pinned`). |
+| `nixosModules.default` | The `nixkernel` module. |
 | `lib.levels` | The level catalogue and functions of [`lib/levels.nix`](lib/levels.nix): `levels`, `cpuinfoVendor`, `missing`, `select`, `kernelAttr`, `cpuinfoOf`. |
 | `checks.<system>` | `eval-tests`, `verify-unit`, `format` (see below). |
 | `formatter.<system>` | `nixfmt`. |
@@ -164,7 +197,7 @@ The checks and the formatter are defined for `x86_64-linux` only.
 
 | Check | What it verifies |
 |---|---|
-| `eval-tests` | Evaluation only, no build. Runs the checks in `checks/levels.nix` against the plain functions of `lib/levels.nix` (preference order, psABI cap, vendor requirement, recorded flags, the no-facts case, package-set names, cumulative flag lists) and the checks in `checks/module.nix` against the module evaluated through nixpkgs' `eval-config` (selected kernel and ZFS, rendered settings, every refusal, the fallback specialisation, floors, and the level option type). Fails with the list of failing checks. |
+| `eval-tests` | Evaluation only, no build. Runs the checks in `checks/levels.nix` against the plain functions of `lib/levels.nix` (preference order, psABI cap, vendor requirement, recorded flags, the no-facts case, package-set names, cumulative flag lists), the checks in `checks/module.nix` against the module evaluated through nixpkgs' `eval-config` (selected kernel and ZFS, rendered settings, every refusal, the fallback specialisation, floors, and the level option type), and the checks in `checks/pinned.nix` against `nixkernel.pinned` (a valid CachyOS kernel and matching ZFS pair, every refusal in both directions, floors, no-ZFS, and mutual exclusion with `nixkernel`). Fails with the list of failing checks. |
 | `verify-unit` | Builds the `nixkernel-verify` script as the module generates it for a tuned host and runs it against generated `/proc/cpuinfo` look-alikes: a matching CPU passes, a CPU with one processor missing a flag fails naming that flag, an empty file fails, another vendor fails, and the `generic` level passes on any processor. |
 | `format` | `nixfmt --check` over every `.nix` file. |
 
