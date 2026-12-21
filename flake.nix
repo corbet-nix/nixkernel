@@ -27,6 +27,13 @@
       # them without evaluating a system.
       lib.levels = import ./lib/levels.nix { inherit lib; };
 
+      # The compromised upstream cache pair, for consumers that must prove no host still trusts it.
+      lib.compromisedCache = (import ./lib/cache.nix).compromisedCache;
+
+      # Parameterized fleet checks: cache trust, fleet evaluation, and the post-boot unit
+      # verification, over the consumer's own configurations. Nothing private is baked in.
+      lib.checks = import ./lib/checks.nix { inherit lib; };
+
       checks = forAllSystems (
         system:
         import ./checks {

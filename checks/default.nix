@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # checks/default.nix
 #
-# Three checks, each proving its claims in both directions (a check that cannot fail is worthless):
+# Four checks, each proving its claims in both directions (a check that cannot fail is worthless):
 #
-#   eval-tests  lib/levels.nix as plain functions (levels.nix) and the module through nixpkgs'
-#               eval-config (module.nix): what it selects, renders and refuses. Evaluation only.
-#   verify-unit the post-boot script as the module builds it, run against cpuinfo look-alikes
-#               (unit.nix). Builds one small shell script; no kernel is built or downloaded.
-#   format      nixfmt leaves every .nix file unchanged.
+#   eval-tests    lib/levels.nix as plain functions (levels.nix), the module through nixpkgs'
+#                 eval-config (module.nix), the pinned module (pinned.nix) and the exported
+#                 lib.checks helpers (lib-checks.nix). Evaluation only.
+#   verify-unit   the post-boot script as the module builds it, run against cpuinfo look-alikes
+#                 (unit.nix). Builds one small shell script; no kernel is built or downloaded.
+#   fleet-checks  the exported lib.checks derivations (cache trust, fleet evaluation, fleet unit
+#                 verification) built and run against synthetic fixtures (lib-checks.nix).
+#   format        nixfmt leaves every .nix file unchanged.
 {
   pkgs,
   lib,
@@ -27,6 +30,17 @@ let
       ;
   };
 
+  libChecks = import ./lib-checks.nix {
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      nixkernelModule
+      fixtures
+      ;
+  };
+
   results =
     import ./levels.nix { inherit lib fixtures; }
     ++ import ./module.nix { inherit lib fixtures; }
@@ -40,7 +54,8 @@ let
         pinnedModule
         fixtures
         ;
-    };
+    }
+    ++ libChecks.evalResults;
   failed = lib.filter (r: !r.ok) results;
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;
 in
@@ -54,6 +69,8 @@ in
       throw "nixkernel eval tests failed:\n${report}";
 
   verify-unit = import ./unit.nix { inherit pkgs lib fixtures; };
+
+  fleet-checks = libChecks.buildCheck;
 
   format = pkgs.runCommand "nixkernel-format" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
     cd ${../.}

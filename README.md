@@ -186,20 +186,50 @@ version-match assertions apply only while a ZFS package is paired and `requireMa
 | `nixosModules.pinned` | The NixOS module that pins an already-evaluated kernel package set and its matching ZFS (`nixkernel.pinned`). |
 | `nixosModules.default` | The `nixkernel` module. |
 | `lib.levels` | The level catalogue and functions of [`lib/levels.nix`](lib/levels.nix): `levels`, `cpuinfoVendor`, `missing`, `select`, `kernelAttr`, `cpuinfoOf`. |
-| `checks.<system>` | `eval-tests`, `verify-unit`, `format` (see below). |
+| `lib.compromisedCache` | The compromised upstream cache pair (`host`, `publicKey`) of [`lib/cache.nix`](lib/cache.nix); the one definition the module refuses and the checks below test for. |
+| `lib.checks` | Parameterized fleet checks of [`lib/checks.nix`](lib/checks.nix) (see below). |
+| `checks.<system>` | `eval-tests`, `verify-unit`, `fleet-checks`, `format` (see below). |
 | `formatter.<system>` | `nixfmt`. |
 
 The checks and the formatter are defined for `x86_64-linux` only.
 
 ## Checks and tests
 
-`checks.x86_64-linux` contains three outputs:
+`checks.x86_64-linux` contains four outputs:
 
 | Check | What it verifies |
 |---|---|
 | `eval-tests` | Evaluation only, no build. Runs the checks in `checks/levels.nix` against the plain functions of `lib/levels.nix` (preference order, psABI cap, vendor requirement, recorded flags, the no-facts case, package-set names, cumulative flag lists), the checks in `checks/module.nix` against the module evaluated through nixpkgs' `eval-config` (selected kernel and ZFS, rendered settings, every refusal, the fallback specialisation, floors, and the level option type), and the checks in `checks/pinned.nix` against `nixkernel.pinned` (a valid CachyOS kernel and matching ZFS pair, every refusal in both directions, floors, no-ZFS, and mutual exclusion with `nixkernel`). Fails with the list of failing checks. |
 | `verify-unit` | Builds the `nixkernel-verify` script as the module generates it for a tuned host and runs it against generated `/proc/cpuinfo` look-alikes: a matching CPU passes, a CPU with one processor missing a flag fails naming that flag, an empty file fails, another vendor fails, and the `generic` level passes on any processor. |
+| `fleet-checks` | Builds the three exported `lib.checks` derivations against synthetic fixtures: the cache-trust, fleet-eval and fleet verify-unit checks all build and pass. |
 | `format` | `nixfmt --check` over every `.nix` file. |
+
+## Fleet checks for consumers (`lib.checks`)
+
+[`lib/checks.nix`](lib/checks.nix) holds the fleet-wide verification a consumer runs over its own
+configurations, parameterized so that no host name and no cache pair is baked in: the caller
+supplies every value. Each `*Errors` function returns a list of messages (`[ ]` means pass), so
+the rules can be tested at evaluation; each `mk*Check` wraps the same list in a derivation that
+fails with the full list.
+
+| Function | What it proves |
+|---|---|
+| `cacheTrustErrors { nixosConfigurations ?, systemConfigs ?, expectedCache, requireHosts ? [ ] }` | No NixOS host (`nix.settings`) and no system-manager host (`nix/nix.custom.conf`) trusts the compromised pair of `lib.compromisedCache`; the expected substituter and key come as a pair on every host; every host in `requireHosts` exists and carries both. |
+| `mkCacheTrustCheck { pkgs, ... }` | The cache-trust derivation over the same arguments. |
+| `fleetEvalErrors { nixosConfigurations, requireCpuFeatures ?, checkAvx512Degrade ? }` | On every configuration with `nixkernel.enable`: no failing `nixkernel:` assertion, the kernel and ZFS match the level, the fallback entry is present and generic, and (when `checkAvx512Degrade`) a CPU stripped of its AVX-512 flags drops to `x86_64-v3` while a forced `zen4` is refused. `requireCpuFeatures = true` additionally requires recorded `nixcpu.features` on each host. |
+| `mkFleetEvalCheck { pkgs, ... }` | The fleet-evaluation derivation over the same arguments. |
+| `mkFleetVerifyUnitCheck { pkgs, nixosConfigurations }` | Runs each host's `nixkernel-verify` script against generated cpuinfo look-alikes: the recorded CPU passes, a processor lacking a needed flag fails naming it, an empty cpuinfo fails, and another vendor fails. |
+
+A consumer wires them into its own checks, for example:
+
+```nix
+checks.x86_64-linux.cache-trust = nixkernel.lib.checks.mkCacheTrustCheck {
+  inherit pkgs;
+  inherit (self) nixosConfigurations systemConfigs;
+  expectedCache = { inherit (kernelCache) substituter publicKey; };
+  requireHosts = [ "example" ];
+};
+```
 
 The same checks run through `nix flake check`, or individually as
 `nix build .#checks.x86_64-linux.<name>`. Continuous integration is selected in `.ci/ccid.toml`:

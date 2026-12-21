@@ -38,10 +38,7 @@ let
   # The cache pair of the kernel source that was compromised (xddxdd/nix-cachyos-kernel issue #110). It is
   # refused even when a host sets it explicitly. Its replacement (announced by the maintainer) is NOT a
   # default here: a signing key a host trusts is that host's decision, see `cache`.
-  compromisedCache = {
-    host = "attic.xuyh0120.win";
-    publicKey = "lantian:EeAUQ+W+6r7EtwnmYjeVwx5kOGEBpjlBfPlzGlTNvHc=";
-  };
+  inherit (import ../lib/cache.nix) compromisedCache;
   cacheDeclared = cfg.cache.substituter != null && cfg.cache.publicKey != null;
   cacheCompromised =
     (cfg.cache.substituter != null && lib.hasInfix compromisedCache.host cfg.cache.substituter)
