@@ -188,20 +188,22 @@ version-match assertions apply only while a ZFS package is paired and `requireMa
 | `lib.levels` | The level catalogue and functions of [`lib/levels.nix`](lib/levels.nix): `levels`, `cpuinfoVendor`, `missing`, `select`, `kernelAttr`, `cpuinfoOf`. |
 | `lib.compromisedCache` | The compromised upstream cache pair (`host`, `publicKey`) of [`lib/cache.nix`](lib/cache.nix); the one definition the module refuses and the checks below test for. |
 | `lib.checks` | Parameterized fleet checks of [`lib/checks.nix`](lib/checks.nix) (see below). |
-| `checks.<system>` | `eval-tests`, `verify-unit`, `fleet-checks`, `format` (see below). |
+| `packages.<system>.kernel-ceiling` | The ceiling of the kernel choice, for whatever updates a lock: prints the newest revision of the kernel source whose kernels the paired ZFS supports (see [`lib/kernel-ceiling.sh`](lib/kernel-ceiling.sh)). |
+| `checks.<system>` | `eval-tests`, `verify-unit`, `fleet-checks`, `kernel-ceiling`, `format` (see below). |
 | `formatter.<system>` | `nixfmt`. |
 
 The checks and the formatter are defined for `x86_64-linux` only.
 
 ## Checks and tests
 
-`checks.x86_64-linux` contains four outputs:
+`checks.x86_64-linux` contains five outputs:
 
 | Check | What it verifies |
 |---|---|
 | `eval-tests` | Evaluation only, no build. Runs the checks in `checks/levels.nix` against the plain functions of `lib/levels.nix` (preference order, psABI cap, vendor requirement, recorded flags, the no-facts case, package-set names, cumulative flag lists), the checks in `checks/module.nix` against the module evaluated through nixpkgs' `eval-config` (selected kernel and ZFS, rendered settings, every refusal, the fallback specialisation, floors, and the level option type), and the checks in `checks/pinned.nix` against `nixkernel.pinned` (a valid CachyOS kernel and matching ZFS pair, every refusal in both directions, floors, no-ZFS, and mutual exclusion with `nixkernel`). Fails with the list of failing checks. |
 | `verify-unit` | Builds the `nixkernel-verify` script as the module generates it for a tuned host and runs it against generated `/proc/cpuinfo` look-alikes: a matching CPU passes, a CPU with one processor missing a flag fails naming that flag, an empty file fails, another vendor fails, and the `generic` level passes on any processor. |
 | `fleet-checks` | Builds the three exported `lib.checks` derivations against synthetic fixtures: the cache-trust, fleet-eval and fleet verify-unit checks all build and pass. |
+| `kernel-ceiling` | `kernel-ceiling` against a made-up kernel source: the newest kernel unsupported (an older supported one is chosen, or the current one stays), supported, and a limit that cannot be read. |
 | `format` | `nixfmt --check` over every `.nix` file. |
 
 ## Fleet checks for consumers (`lib.checks`)

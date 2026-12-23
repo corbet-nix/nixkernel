@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # checks/default.nix
 #
-# Four checks, each proving its claims in both directions (a check that cannot fail is worthless):
+# Five checks, each proving its claims in both directions (a check that cannot fail is worthless):
 #
 #   eval-tests    lib/levels.nix as plain functions (levels.nix), the module through nixpkgs'
 #                 eval-config (module.nix), the pinned module (pinned.nix) and the exported
@@ -10,6 +10,7 @@
 #                 (unit.nix). Builds one small shell script; no kernel is built or downloaded.
 #   fleet-checks  the exported lib.checks derivations (cache trust, fleet evaluation, fleet unit
 #                 verification) built and run against synthetic fixtures (lib-checks.nix).
+#   kernel-ceiling  the revision an updater may lock, against a made-up kernel source (kernel-ceiling.nix).
 #   format        nixfmt leaves every .nix file unchanged.
 {
   pkgs,
@@ -18,6 +19,7 @@
   system,
   nixkernelModule,
   pinnedModule,
+  kernelCeiling,
 }:
 let
   fixtures = import ./fixtures.nix {
@@ -71,6 +73,8 @@ in
   verify-unit = import ./unit.nix { inherit pkgs lib fixtures; };
 
   fleet-checks = libChecks.buildCheck;
+
+  kernel-ceiling = import ./kernel-ceiling.nix { inherit pkgs kernelCeiling; };
 
   format = pkgs.runCommand "nixkernel-format" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
     cd ${../.}

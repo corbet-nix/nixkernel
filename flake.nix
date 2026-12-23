@@ -41,8 +41,14 @@
           inherit lib nixpkgs system;
           nixkernelModule = self.nixosModules.nixkernel;
           pinnedModule = self.nixosModules.pinned;
+          kernelCeiling = self.packages.${system}.kernel-ceiling;
         }
       );
+
+      # The ceiling of the kernel choice (the floors are the module's): which revision of the kernel source an updater may lock.
+      packages = forAllSystems (system: {
+        kernel-ceiling = import ./lib/kernel-ceiling.nix { pkgs = pkgsFor system; };
+      });
 
       formatter = forAllSystems (system: (pkgsFor system).nixfmt);
     };
